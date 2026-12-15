@@ -3,7 +3,7 @@
  * Provides 100% offline caching for static assets, WASM binary, and offline library functionality.
  */
 
-const CACHE_NAME = 'calibre-pwa-lite-v1.0';
+const CACHE_NAME = 'calibre-pwa-lite-v1.1';
 
 const PRECACHE_ASSETS = [
   './',

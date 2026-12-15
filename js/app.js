@@ -369,71 +369,36 @@ const CalibreApp = (function () {
   }
 
   /**
-   * Setup Tag Browser Drawer (<dialog class="Drawer">) following navigation-drawer guidance
+   * Setup Tag Browser Drawer (<dialog class="Drawer">) full-screen for Android 7/8 compatibility
    */
   function setupTagBrowserDrawer() {
     const drawer = document.getElementById('tag-browser-drawer');
     const openBtn = document.getElementById('btn-open-tag-drawer');
     if (!drawer || !openBtn) return;
 
-    const scroller = drawer.querySelector('.Drawer-scroller');
     const sheet = drawer.querySelector('.Drawer-sheet');
     const closeBtn = document.getElementById('tag-drawer-close');
 
-    // Scroll-driven backdrop fade fallback for browsers without animation-timeline: scroll()
-    if (!CSS.supports('animation-timeline: scroll()')) {
-      scroller.addEventListener('scroll', () => {
-        const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / (sheet.offsetWidth || 280)));
-        drawer.style.setProperty('--drawer-backdrop', String(ratio));
-      });
-    }
-
-    openDrawerFn = async function openDrawer() {
+    openDrawerFn = function openDrawer() {
       renderTagBrowserTree(document.getElementById('tag-browser-search')?.value || '');
-      drawer.showModal();
-
-      if (!CSS.supports('scroll-initial-target', 'nearest')) {
-        scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' });
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (typeof drawer.showModal === 'function') {
+        if (!drawer.open) drawer.showModal();
+      } else {
+        drawer.setAttribute('open', '');
+        drawer.open = true;
       }
-
-      scroller.scrollTo({ left: 0, behavior: 'auto' });
+      openBtn.setAttribute('aria-expanded', 'true');
     };
 
     closeDrawerFn = function closeDrawer() {
-      if (!drawer.open) return;
-      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
-      // Fallback timeout if smooth scroll is disabled or instant
-      setTimeout(() => {
-        if (drawer.open && scroller.scrollLeft >= sheet.offsetWidth * 0.8) {
-          drawer.close();
-          openBtn.setAttribute('aria-expanded', 'false');
-        }
-      }, 320);
-    };
-
-    function onDrawerOpened() {
-      openBtn.setAttribute('aria-expanded', 'true');
-    }
-
-    function onDrawerClosed() {
-      if (drawer.open) {
-        drawer.close();
+      if (typeof drawer.close === 'function') {
+        if (drawer.open) drawer.close();
+      } else {
+        drawer.removeAttribute('open');
+        drawer.open = false;
       }
       openBtn.setAttribute('aria-expanded', 'false');
-    }
-
-    const visibleThreshold = 1 / Math.max(320, window.innerWidth);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries.at(-1);
-        if (!entry) return;
-        if (entry.intersectionRatio < visibleThreshold) onDrawerClosed();
-        if (entry.intersectionRatio >= 0.98) onDrawerOpened();
-      },
-      { root: drawer, threshold: [visibleThreshold, 1] }
-    );
-    observer.observe(sheet);
+    };
 
     openBtn.addEventListener('click', () => openDrawerFn());
     if (closeBtn) closeBtn.addEventListener('click', () => closeDrawerFn());
