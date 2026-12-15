@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  
+  <title>calibre Lite — Bibliothèque &amp; Visionneuse (Android 7/8 Offline)</title>
+  <meta name="description" content="Application PWA Calibre pour smartphone Android : serveur de contenu local, navigateur d'étiquettes, carrousel 3D Cover Flow, tableau triable et visionneuse EPUB hors-ligne.">
+  <meta name="theme-color" content="#34302d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="calibre PWA">
+
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icon.png">
+  <link rel="apple-touch-icon" href="./icon.png">
+
+  <link rel="stylesheet" href="./css/app.css?v=lite-1.0">
+</head>
+<body>
+
+  <!-- =====================================================================
+       1. CALIBRE TAG BROWSER DRAWER (Navigateur d'étiquettes Calibre)
+       Implemented with <dialog> + scroll-snap swipe following navigation-drawer
+       ===================================================================== -->
+  <dialog class="Drawer" id="tag-browser-drawer" aria-label="Navigateur de catégories Calibre">
+    <div class="Drawer-scroller">
+      <nav class="Drawer-sheet" aria-label="Catégories de la bibliothèque">
+        <div class="tag-drawer-header">
+          <div class="tag-drawer-brand">
+            <img src="./icon.png" alt="" class="tag-drawer-logo" aria-hidden="true">
+            <div>
+              <div class="tag-drawer-title">Navigateur Calibre</div>
+              <div id="tag-drawer-subtitle" class="tag-drawer-subtitle">Filtres &amp; Catégories</div>
+            </div>
+          </div>
+          <button type="button" id="tag-drawer-close" class="btn-icon tag-drawer-close-btn" aria-label="Fermer le navigateur de catégories" autofocus>✕</button>
+        </div>
+
+        <div class="tag-drawer-top-filter">
+          <div class="tag-find-box">
+            <span aria-hidden="true">🔍</span>
+            <input type="search" id="tag-browser-search" placeholder="Filtrer étiquettes, auteurs..." aria-label="Rechercher dans le navigateur de catégories">
+            <button type="button" id="tag-browser-search-clear" class="tag-find-clear-btn" aria-label="Effacer le filtre" hidden>×</button>
+          </div>
+          <div class="tag-scope-pills" role="group" aria-label="Filtrer par catégorie">
+            <button type="button" class="tag-scope-pill active" data-scope="all">Tout</button>
+            <button type="button" class="tag-scope-pill" data-scope="tags">🏷️ Étiquettes</button>
+            <button type="button" class="tag-scope-pill" data-scope="authors">👤 Auteurs</button>
+            <button type="button" class="tag-scope-pill" data-scope="series">📚 Séries</button>
+          </div>
+        </div>
+
+        <div id="tag-browser-tree" class="tag-browser-tree">
+          <!-- Dynamically populated categories: Tags, Authors, Languages, Series, Formats, Publishers, Rating, Identifiers -->
+        </div>
+
+        <div class="tag-drawer-footer">
+          <button type="button" id="btn-reset-all-filters" class="btn btn-secondary btn-sm" style="width:100%;">
+            🔄 Tout afficher (Réinitialiser)
+          </button>
+        </div>
+      </nav>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       2. CALIBRE CONTENT SERVER TOP BAR (#34302d dark espresso header)
+       Matches shot4_mobile_content_server.png & shot1_main.png
+       ===================================================================== -->
+  <header class="app-header">
+    <div class="calibre-server-topbar">
+      <div class="topbar-left">
+        <button type="button" id="btn-open-tag-drawer" class="topbar-icon-btn" aria-label="Navigateur de catégories" aria-expanded="false" aria-controls="tag-browser-drawer" title="Navigateur d'étiquettes Calibre">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10"/>
+          </svg>
+        </button>
+
+        <a href="#books" class="topbar-home-link" onclick="CalibreApp.resetAndGoBooks(); return false;" title="Accueil Bibliothèque">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <path d="M12 3L3 10h2v10h5v-6h4v6h5V10h2L12 3z"/>
+          </svg>
+          <span id="header-library-title" class="topbar-library-name">calibre library</span>
+        </a>
+
+        <span id="db-status-badge" class="status-badge badge-warning">Connexion...</span>
+      </div>
+
+      <div class="topbar-right">
+        <!-- PWA Install Button -->
+        <button id="btn-install-app" class="btn btn-primary btn-xs" type="button" hidden>
+          📲 Installer
+        </button>
+
+        <!-- + Add Books / Load DB -->
+        <button type="button" class="topbar-icon-btn" onclick="CalibreApp.switchTab('settings')" aria-label="Ajouter des livres ou charger metadata.db" title="Ajouter des livres / Dossier local">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+
+        <!-- Sort quick trigger -->
+        <button type="button" id="btn-quick-sort" class="topbar-icon-btn" onclick="CalibreApp.cycleQuickSort()" aria-label="Trier la bibliothèque" title="Changer le tri">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path d="M7 4v16M7 20l-3-3M7 20l3-3M13 6h8M13 12h6M13 18h4"/>
+          </svg>
+        </button>
+
+        <!-- Search focus button -->
+        <button type="button" class="topbar-icon-btn" onclick="CalibreApp.focusSearchBar()" aria-label="Rechercher" title="Rechercher dans la bibliothèque">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5"/>
+          </svg>
+        </button>
+
+        <!-- Night / Day Theme Toggle -->
+        <button id="btn-theme-toggle" class="topbar-icon-btn" type="button" aria-label="Basculer Mode Nuit / Mode Jour Calibre" title="Mode Nuit / Mode Jour">
+          🌙
+        </button>
+
+        <!-- Toggle Classic Calibre Iconic Toolbar -->
+        <button type="button" id="btn-toggle-toolbar" class="topbar-icon-btn active" onclick="CalibreApp.toggleCalibreToolbar()" aria-label="Afficher ou masquer la barre d'outils Calibre" title="Barre d'outils Calibre">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="5" r="2"/>
+            <circle cx="12" cy="12" r="2"/>
+            <circle cx="12" cy="19" r="2"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ===================================================================
+         3. CALIBRE CLASSIC ICONIC ACTION TOOLBAR (shot1_main.png & shot6)
+         =================================================================== -->
+    <div id="calibre-action-toolbar" class="calibre-action-toolbar" role="toolbar" aria-label="Barre d'outils Calibre">
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.switchTab('settings')" title="Ajouter des livres ou définir le dossier local">
+        <span class="calibre-tool-icon icon-add-books" aria-hidden="true">📗<sup class="plus-badge">+</sup></span>
+        <span class="calibre-tool-label">Ajouter livres</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.openEditMetadataForSelected()" title="Éditer les métadonnées du livre sélectionné">
+        <span class="calibre-tool-icon icon-edit-meta" aria-hidden="true">📝</span>
+        <span class="calibre-tool-label">Éditer métadonnées</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.readSelectedBook()" title="Visionner le livre sélectionné dans le lecteur intégré">
+        <span class="calibre-tool-icon icon-view-book" aria-hidden="true">📖</span>
+        <span class="calibre-tool-label">Visionner</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.openSelectedBookDetail()" title="Afficher la fiche détaillée du livre">
+        <span class="calibre-tool-icon icon-book-info" aria-hidden="true">ℹ️</span>
+        <span class="calibre-tool-label">Détails livre</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.toggleCoverFlow()" id="toolbar-btn-coverflow" title="Afficher/Masquer le carrousel 3D Calibre">
+        <span class="calibre-tool-icon icon-coverflow" aria-hidden="true">🎠</span>
+        <span class="calibre-tool-label">Carrousel 3D</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="document.getElementById('input-file-db').click()" title="Changer ou charger une bibliothèque metadata.db">
+        <span class="calibre-tool-icon icon-library" aria-hidden="true">📚</span>
+        <span class="calibre-tool-label">Bibliothèque</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.defineLocalDirectory()" title="Connecter le répertoire local des fichiers EPUB">
+        <span class="calibre-tool-icon icon-folder" aria-hidden="true">📁</span>
+        <span class="calibre-tool-label">Dossier EPUB</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.defineLocalZipArchive()" title="Ouvrir une bibliothèque Calibre compressée (.zip avec metadata.db à la racine)">
+        <span class="calibre-tool-icon icon-zip" aria-hidden="true">📦</span>
+        <span class="calibre-tool-label">Archive ZIP</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.saveSelectedToDisk()" title="Enregistrer sur le disque / Exporter la base">
+        <span class="calibre-tool-icon icon-save" aria-hidden="true">💾</span>
+        <span class="calibre-tool-label">Enregistrer</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.shareSelectedBook()" title="Connecter/partager avec Moon+ Reader ou ReadEra">
+        <span class="calibre-tool-icon icon-share" aria-hidden="true">🌐</span>
+        <span class="calibre-tool-label">Partager</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.deleteSelectedBookPrompt()" title="Supprimer le livre sélectionné de la base">
+        <span class="calibre-tool-icon icon-remove" aria-hidden="true">🗑️</span>
+        <span class="calibre-tool-label">Supprimer</span>
+      </button>
+
+      <button type="button" class="calibre-tool-btn" onclick="CalibreApp.switchTab('settings')" title="Préférences et stockage">
+        <span class="calibre-tool-icon icon-prefs" aria-hidden="true">🛠️</span>
+        <span class="calibre-tool-label">Préférences</span>
+      </button>
+    </div>
+
+    <!-- ===================================================================
+         4. CALIBRE SEARCH & VIRTUAL LIBRARY BAR (shot1_main.png & shot6)
+         =================================================================== -->
+    <div class="calibre-search-row">
+      <button type="button" class="btn-virtual-lib" onclick="CalibreApp.openTagDrawer()" title="Ouvrir le navigateur de bibliothèque virtuelle">
+        <span aria-hidden="true">📚</span>
+        <span class="vl-btn-text">Bibliothèque virtuelle</span>
+      </button>
+
+      <div class="search-bar-container">
+        <button type="button" id="btn-advanced-search" class="search-gear-btn" onclick="CalibreApp.openAdvancedSearchDialog()" title="Ouvrir la recherche avancée Calibre" aria-label="Recherche avancée">⚙️</button>
+        <input type="search" id="search-input" class="search-input" placeholder="Rechercher (ex: author:&quot;Verne&quot; tag:Roman format:EPUB)..." autocomplete="off" aria-label="Rechercher des livres">
+        <button type="button" id="search-clear-btn" class="search-clear-btn" aria-label="Effacer la recherche" hidden>×</button>
+      </div>
+
+      <button type="button" class="btn-calibre-search" onclick="CalibreApp.triggerSearch()" title="Lancer la recherche">
+        <span aria-hidden="true">🔍</span>
+        <span class="search-btn-label">Rechercher</span>
+      </button>
+
+      <button type="button" class="btn-saved-search" onclick="CalibreApp.saveCurrentSearchAsTab()" title="Enregistrer la recherche actuelle comme onglet de bibliothèque virtuelle">
+        <span aria-hidden="true">🔖</span>
+        <span class="saved-search-label">Sauver onglet</span>
+      </button>
+    </div>
+
+    <!-- ===================================================================
+         5. CALIBRE VIRTUAL LIBRARY TABS BAR (All books | Adventure [x] ...)
+         =================================================================== -->
+    <div id="virtual-library-tabs" class="virtual-library-tabs" role="tablist" aria-label="Onglets de bibliothèque virtuelle">
+      <button type="button" class="vl-tab active" data-vl="all" role="tab" aria-selected="true" onclick="CalibreApp.selectVirtualTab('all')">
+        Tous les livres
+      </button>
+      <button type="button" class="vl-tab" data-vl="recent" role="tab" aria-selected="false" onclick="CalibreApp.selectVirtualTab('recent')">
+        Récents
+      </button>
+      <button type="button" class="vl-tab" data-vl="top_rated" role="tab" aria-selected="false" onclick="CalibreApp.selectVirtualTab('top_rated')">
+        ★ Favoris
+      </button>
+      <button type="button" class="vl-tab" data-vl="epub_only" role="tab" aria-selected="false" onclick="CalibreApp.selectVirtualTab('epub_only')">
+        Format EPUB
+      </button>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       6. CONTROLS & LAYOUT SWITCHER BAR
+       ===================================================================== -->
+  <div class="controls-bar">
+    <div class="controls-left">
+      <button type="button" class="btn-tag-chip" onclick="CalibreApp.openTagDrawer()" title="Filtrer par catégorie">
+        🏷️ Catégories
+      </button>
+      <div id="books-count-header" class="books-count-header">0 livres</div>
+    </div>
+
+    <div class="controls-right">
+      <select id="sort-select" class="sort-select" aria-label="Trier par">
+        <option value="timestamp_desc">Date d'ajout (Récents)</option>
+        <option value="title_asc">Titre (A → Z)</option>
+        <option value="title_desc">Titre (Z → A)</option>
+        <option value="author_asc">Auteur (A → Z)</option>
+        <option value="author_desc">Auteur (Z → A)</option>
+        <option value="pubdate_desc">Date de publication</option>
+        <option value="rating_desc">Note (★ Décroissant)</option>
+        <option value="series_asc">Série (A → Z)</option>
+        <option value="random">Aléatoire</option>
+      </select>
+
+      <div class="view-mode-group" role="group" aria-label="Mode d'affichage">
+        <button type="button" id="btn-view-grid" class="view-mode-btn active" title="Grille Couvertures (Serveur de contenu Calibre)" aria-label="Affichage grille">⊞</button>
+        <button type="button" id="btn-view-table" class="view-mode-btn" title="Tableau Calibre (Colonnes triables)" aria-label="Affichage tableau Calibre">▤</button>
+        <button type="button" id="btn-view-list" class="view-mode-btn" title="Liste détaillée" aria-label="Affichage liste">☰</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Filter Chips -->
+  <div id="active-filters" class="active-filters" hidden></div>
+
+  <!-- =====================================================================
+       7. CALIBRE 3D COVER BROWSER ("COVER FLOW" - shot1_main & shot6)
+       ===================================================================== -->
+  <section id="coverflow-section" class="coverflow-section" aria-label="Navigateur de couvertures 3D Calibre">
+    <div class="coverflow-stage" id="coverflow-stage">
+      <button type="button" class="coverflow-nav coverflow-prev" onclick="CalibreApp.stepCoverFlow(-1)" aria-label="Couverture précédente">‹</button>
+      <div id="coverflow-track" class="coverflow-track"></div>
+      <button type="button" class="coverflow-nav coverflow-next" onclick="CalibreApp.stepCoverFlow(1)" aria-label="Couverture suivante">›</button>
+    </div>
+    <div class="coverflow-caption">
+      <div id="coverflow-title" class="coverflow-title">Sélectionnez un livre</div>
+      <div id="coverflow-rating" class="coverflow-rating"></div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       8. MAIN CONTENT SECTIONS
+       ===================================================================== -->
+  <main class="main-content">
+
+    <!-- Tab 0: Home (Smart Shelves / Découverte) -->
+    <section id="section-home" class="tab-section">
+      <!-- Continue Reading -->
+      <div id="shelf-continue-reading" class="magic-shelf-section" hidden>
+        <div class="magic-shelf-header">
+          <h2 class="magic-shelf-title">📖 Continuer la lecture</h2>
+        </div>
+        <div class="magic-shelf-scroll"></div>
+      </div>
+
+      <!-- Recently Added -->
+      <div id="shelf-recently-added" class="magic-shelf-section" hidden>
+        <div class="magic-shelf-header">
+          <h2 class="magic-shelf-title">✨ Récemment ajoutés</h2>
+          <a href="#books" class="magic-shelf-link" onclick="CalibreApp.switchTab('books'); return false;">Voir tout ›</a>
+        </div>
+        <div class="magic-shelf-scroll"></div>
+      </div>
+
+      <!-- Top Rated -->
+      <div id="shelf-top-rated" class="magic-shelf-section" hidden>
+        <div class="magic-shelf-header">
+          <h2 class="magic-shelf-title">⭐ Les mieux notés</h2>
+        </div>
+        <div class="magic-shelf-scroll"></div>
+      </div>
+
+      <!-- Random Discover -->
+      <div id="shelf-random" class="magic-shelf-section" hidden>
+        <div class="magic-shelf-header">
+          <h2 class="magic-shelf-title">🎲 Découverte au hasard</h2>
+        </div>
+        <div class="magic-shelf-scroll"></div>
+      </div>
+    </section>
+
+    <!-- Tab 1: Books (Default active view like Calibre Content Server & Desktop) -->
+    <section id="section-books" class="tab-section active">
+      <!-- Calibre ZIP Standby / Reconnect Banner -->
+      <div id="zip-standby-banner" class="zip-standby-banner" hidden>
+        <div class="zip-standby-info">
+          <span class="zip-standby-icon">📦</span>
+          <div class="zip-standby-text">
+            <strong id="zip-standby-title">Bibliothèque ZIP en attente d'activation</strong>
+            <span id="zip-standby-desc">Cliquez pour activer les jaquettes et la lecture de vos livres EPUB.</span>
+          </div>
+        </div>
+        <button type="button" id="btn-reactivate-zip" class="btn btn-primary btn-sm btn-reactivate-zip" onclick="CalibreApp.reconnectZipArchive()">
+          ⚡ Activer les jaquettes
+        </button>
+      </div>
+
+      <!-- Grid & List container -->
+      <div id="books-container" class="view-mode-grid"></div>
+
+      <!-- Calibre Desktop Sortable Table View (shot1_main.png & shot6_night_mode.png) -->
+      <div id="calibre-table-region" class="calibre-table-region" role="region" aria-labelledby="calibre-table-caption" tabindex="0" hidden>
+        <table id="calibre-books-table" class="calibre-books-table">
+          <caption id="calibre-table-caption" class="sr-only">Liste des livres de la bibliothèque Calibre</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="col-num" data-sort-col="id" data-type="number">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('id', this)">#</button>
+              </th>
+              <th scope="col" class="col-title" data-sort-col="title" data-type="text">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('title', this)">Titre</button>
+              </th>
+              <th scope="col" class="col-tags">Étiquettes</th>
+              <th scope="col" class="col-author" data-sort-col="author" data-type="text">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('author', this)">Auteur(s)</button>
+              </th>
+              <th scope="col" class="col-rating" data-sort-col="rating" data-type="number">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('rating', this)">Note</button>
+              </th>
+              <th scope="col" class="col-series" data-sort-col="series" data-type="text">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('series', this)">Série</button>
+              </th>
+              <th scope="col" class="col-publisher">Éditeur</th>
+              <th scope="col" class="col-date" data-sort-col="date" data-type="text" aria-sort="descending">
+                <button type="button" onclick="CalibreApp.sortTableByColumn('date', this)">Date</button>
+              </th>
+              <th scope="col" class="col-formats">Formats</th>
+            </tr>
+          </thead>
+          <tbody id="calibre-table-tbody"></tbody>
+        </table>
+      </div>
+      <div id="table-sort-status" role="status" class="sr-only"></div>
+
+      <div id="no-books-found" class="empty-state-card" hidden>
+        <div class="empty-state-icon">🔍</div>
+        <h3>Aucun livre trouvé</h3>
+        <p>Essayez de modifier vos termes de recherche ou de retirer les filtres actifs.</p>
+      </div>
+
+      <div id="loading-indicator" class="loading-indicator" hidden>
+        <div class="spinner"></div>
+        <span>Chargement des livres...</span>
+      </div>
+    </section>
+
+    <!-- Tab 2: Shelves (Étagères personnalisées) -->
+    <section id="section-shelves" class="tab-section">
+      <div id="shelves-main-view">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h2 style="font-size: 1.15rem;">Mes Étagères</h2>
+          <button type="button" id="btn-create-shelf" class="btn btn-primary" style="padding: 6px 12px; font-size: 0.85rem;">
+            + Créer une étagère
+          </button>
+        </div>
+        <div id="shelves-list-container" class="list-container"></div>
+      </div>
+
+      <!-- Shelf Detail View -->
+      <div id="shelf-detail-view" hidden>
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
+          <button type="button" class="btn btn-secondary" onclick="CalibreApp.closeShelfDetail()" style="padding: 6px 10px;">
+            ← Retour
+          </button>
+          <div>
+            <h2 id="shelf-detail-title" style="font-size: 1.15rem;"></h2>
+            <p id="shelf-detail-desc" style="font-size: 0.85rem; color: var(--text-muted);"></p>
+          </div>
+        </div>
+        <div id="shelf-books-container" class="view-mode-grid"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Authors -->
+    <section id="section-authors" class="tab-section">
+      <div id="authors-main-view">
+        <h2 style="font-size: 1.15rem; margin-bottom: 12px;">Tous les auteurs</h2>
+        <div id="authors-list-container" class="list-container"></div>
+      </div>
+
+      <!-- Author Detail View -->
+      <div id="author-detail-view" hidden>
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
+          <button type="button" class="btn btn-secondary" onclick="CalibreApp.closeAuthorDetail()" style="padding: 6px 10px;">
+            ← Retour
+          </button>
+          <div>
+            <h2 id="author-detail-name" style="font-size: 1.15rem;"></h2>
+            <p id="author-detail-count" style="font-size: 0.85rem; color: var(--accent-text); font-weight: 600;"></p>
+          </div>
+        </div>
+        <div id="author-books-container" class="view-mode-grid"></div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Series -->
+    <section id="section-series" class="tab-section">
+      <div id="series-main-view">
+        <h2 style="font-size: 1.15rem; margin-bottom: 12px;">Toutes les séries</h2>
+        <div id="series-list-container" class="list-container"></div>
+      </div>
+
+      <!-- Series Detail View -->
+      <div id="series-detail-view" hidden>
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
+          <button type="button" class="btn btn-secondary" onclick="CalibreApp.closeSeriesDetail()" style="padding: 6px 10px;">
+            ← Retour
+          </button>
+          <div>
+            <h2 id="series-detail-name" style="font-size: 1.15rem;"></h2>
+            <p id="series-detail-count" style="font-size: 0.85rem; color: var(--accent-text); font-weight: 600;"></p>
+          </div>
+        </div>
+        <div id="series-books-container" class="view-mode-grid"></div>
+      </div>
+    </section>
+
+    <!-- Tab 5: Settings / Database / Local Folder -->
+    <section id="section-settings" class="tab-section">
+      <h2 style="font-size: 1.15rem; margin-bottom: 16px;">Préférences &amp; Bibliothèque Calibre</h2>
+
+      <!-- Stats Grid -->
+      <div id="stats-summary" class="stats-grid"></div>
+
+      <!-- 1. Dedicated Local EPUB Directory or ZIP Archive Configuration Card -->
+      <div id="local-dir-card" class="local-dir-card">
+        <div class="dir-header">
+          <div class="dir-title">📁 Répertoire local ou Archive .ZIP (metadata.db + EPUBs)</div>
+          <span id="dir-status-badge" class="status-badge badge-warning">Non configuré</span>
+        </div>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">
+          Définissez soit un <strong>dossier local</strong>, soit un <strong>fichier .ZIP</strong> contenant <code>metadata.db</code> à sa racine et vos sous-dossiers d'ebooks EPUB. Lecture directe par accès aléatoire (<code>File.slice</code>) sans décompresser toute l'archive en mémoire.
+        </p>
+
+        <div id="dir-path-display" class="dir-path-display">
+          Aucun répertoire ou fichier .ZIP défini
+        </div>
+
+        <div class="dir-stats-row">
+          <span>Livres EPUB détectés : <strong id="dir-epubs-count">0</strong></span>
+        </div>
+
+        <!-- Hidden directory & ZIP inputs -->
+        <input type="file" id="input-folder-fallback" webkitdirectory directory multiple style="display: none;">
+        <input type="file" id="input-zip-library" accept=".zip,application/zip" style="display: none;">
+
+        <div class="settings-actions">
+          <button type="button" id="btn-define-local-dir" class="btn btn-primary">
+            📁 Choisir un dossier local (EPUBs)
+          </button>
+          <button type="button" id="btn-define-local-zip" class="btn btn-primary" style="background: var(--surface-3); border: 1px solid var(--accent); color: var(--text);">
+            📦 Choisir une archive .ZIP (metadata.db + EPUBs)
+          </button>
+          <button type="button" id="btn-rescan-local-dir" class="btn btn-secondary" hidden>
+            🔄 Ré-indexer les fichiers
+          </button>
+          <button type="button" id="btn-unlock-zip-pwd" class="btn btn-secondary" onclick="CalibreApp.promptUnlockZip()" hidden>
+            🔑 Mot de passe ZIP
+          </button>
+          <button type="button" id="btn-disconnect-local-dir" class="btn btn-ghost" hidden>
+            ✕ Déconnecter
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Database Actions (metadata.db) -->
+      <div class="settings-section">
+        <h3>🗄️ Base de données Calibre (metadata.db)</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px;">
+          Chargez votre catalogue SQLite <code>metadata.db</code> pour naviguer, filtrer et éditer vos métadonnées hors-ligne.
+        </p>
+
+        <input type="file" id="input-file-db" accept=".db" style="display: none;">
+
+        <div class="settings-actions">
+          <button type="button" class="btn btn-primary" onclick="document.getElementById('input-file-db').click()">
+            🗄️ Charger metadata.db
+          </button>
+          <button type="button" id="btn-load-demo" class="btn btn-ghost">
+            🚀 Charger la bibliothèque démo Calibre
+          </button>
+          <button type="button" id="btn-export-db" class="btn btn-secondary">
+            💾 Exporter metadata.db
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Storage Info -->
+      <div class="settings-section">
+        <h3>📊 Stockage local &amp; Cache</h3>
+        <div id="storage-usage-info" style="font-size: 0.9rem; line-height: 1.8;">
+          Calcul de l'espace...
+        </div>
+        <div style="margin-top: 14px;">
+          <button type="button" id="btn-clear-db" class="btn btn-danger">
+            🗑️ Vider le stockage local
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. Offline USB APK Installation for Android 7 / 8 -->
+      <div class="settings-section">
+        <h3>🔌 Installation sans Internet par clé USB (APK Android 7 / 8)</h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">
+          Pour installer <strong>calibre Lite</strong> sur un smartphone Android 7 ou 8 dépourvu de connexion Internet, téléchargez l'APK autonome, copiez-le sur une clé USB (ou carte SD) et ouvrez-le depuis le gestionnaire de fichiers du téléphone.
+        </p>
+        <div class="settings-actions">
+          <a href="https://github.com/olepicard/calibre-pwaLite/releases/latest/download/Calibre-PWALite.apk" class="btn btn-primary" target="_blank" rel="noopener">
+            📲 Télécharger Calibre-PWALite.apk (Android 7+)
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =====================================================================
+       9. CALIBRE DESKTOP STATUS FOOTER + ANDROID BOTTOM NAVIGATION BAR
+       ===================================================================== -->
+  <div class="calibre-status-footer" aria-live="polite">
+    <div class="status-footer-left">
+      <span class="status-brand">calibre Lite</span>
+      <span id="status-selection-text" class="status-count">[0 livres, 0 sélectionné]</span>
+    </div>
+    <div class="status-footer-right">
+      <button type="button" class="status-layout-btn" onclick="CalibreApp.toggleCoverFlow()" title="Afficher/Masquer Carrousel 3D">
+        🎠 Cover 3D
+      </button>
+      <span class="status-jobs">⚙️ Tâches : 0</span>
+    </div>
+  </div>
+
+  <nav class="bottom-nav" aria-label="Navigation principale">
+    <button type="button" class="nav-tab active" data-tab="books">
+      <span class="nav-tab-icon" aria-hidden="true">📚</span>
+      <span>Bibliothèque</span>
+    </button>
+    <button type="button" class="nav-tab" data-tab="home">
+      <span class="nav-tab-icon" aria-hidden="true">🏠</span>
+      <span>Découverte</span>
+    </button>
+    <button type="button" class="nav-tab" data-tab="authors">
+      <span class="nav-tab-icon" aria-hidden="true">👤</span>
+      <span>Auteurs</span>
+    </button>
+    <button type="button" class="nav-tab" data-tab="series">
+      <span class="nav-tab-icon" aria-hidden="true">🔖</span>
+      <span>Séries</span>
+    </button>
+    <button type="button" class="nav-tab" data-tab="shelves">
+      <span class="nav-tab-icon" aria-hidden="true">📁</span>
+      <span>Étagères</span>
+    </button>
+    <button type="button" class="nav-tab" data-tab="settings">
+      <span class="nav-tab-icon" aria-hidden="true">🛠️</span>
+      <span>Préférences</span>
+    </button>
+  </nav>
+
+  <!-- =====================================================================
+       10. CALIBRE CONTENT SERVER BOOK DETAILS DIALOG (shot5_web_content_server.png)
+       ===================================================================== -->
+  <dialog id="book-detail-dialog" closedby="any" aria-labelledby="modal-book-title">
+    <div class="modal-content-card calibre-detail-sheet">
+      <!-- Dark Espresso Header Bar (#34302d) matching shot5_web_content_server.png -->
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <button type="button" id="modal-close-btn" class="detail-topbar-btn" aria-label="Fermer la fiche">✕</button>
+          <span id="modal-header-title" class="detail-topbar-title">Détails du livre</span>
+        </div>
+        <div class="detail-topbar-actions">
+          <button type="button" id="detail-top-prev-btn" class="detail-topbar-btn" onclick="CalibreApp.navigateDetailBook(-1)" title="Livre précédent dans la sélection" aria-label="Livre précédent">‹</button>
+          <button type="button" id="detail-top-next-btn" class="detail-topbar-btn" onclick="CalibreApp.navigateDetailBook(1)" title="Livre suivant dans la sélection" aria-label="Livre suivant">›</button>
+          <button type="button" class="detail-topbar-btn" onclick="CalibreApp.recheckCurrentBookFile()" title="Re-vérifier le fichier local" aria-label="Actualiser">🔄</button>
+          <button type="button" class="detail-topbar-btn" onclick="CalibreApp.openEditMetadataModal()" title="Éditer les métadonnées" aria-label="Éditer les métadonnées">✏️</button>
+          <button type="button" class="detail-topbar-btn" onclick="CalibreApp.deleteCurrentBook()" title="Supprimer ce livre" aria-label="Supprimer">🗑️</button>
+        </div>
+      </div>
+
+      <div class="calibre-detail-body">
+        <!-- Left/Main column: Action pills + Metadata table + Summary -->
+        <div class="calibre-detail-meta-col">
+          <h2 id="modal-book-title" class="sr-only"></h2>
+
+          <!-- Top Pill Buttons (Read / Download / Associate) matching shot5_web_content_server.png -->
+          <div class="calibre-detail-pills modal-actions">
+            <button type="button" id="modal-read-epub-btn" class="calibre-pill-btn calibre-pill-primary" hidden>
+              📖 Lire
+            </button>
+            <button type="button" id="modal-download-btn" class="calibre-pill-btn calibre-pill-download" hidden>
+              📥 Télécharger (.epub)
+            </button>
+            <button type="button" id="modal-share-btn" class="calibre-pill-btn calibre-pill-share" hidden>
+              📤 Partager
+            </button>
+            <button type="button" id="modal-add-shelf-btn" class="calibre-pill-btn">
+              📁 Étagère...
+            </button>
+            <button type="button" class="calibre-pill-btn calibre-pill-outline" onclick="document.getElementById('input-associate-file').click()">
+              📎 Associer un fichier (.epub)
+            </button>
+            <input type="file" id="input-associate-file" accept=".epub,.pdf,.cbz,.txt" style="display: none;">
+          </div>
+
+          <!-- Calibre Metadata Key-Value Table with clickable blue links -->
+          <dl class="calibre-meta-dl">
+            <div class="calibre-meta-item">
+              <dt>Auteurs :</dt>
+              <dd id="modal-book-author"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-formats-row">
+              <dt>Format / Langue :</dt>
+              <dd>
+                <span id="modal-book-formats"></span>
+                <span id="modal-lang-inline" hidden> • <span id="modal-book-languages"></span></span>
+              </dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-series-row" hidden>
+              <dt>Série :</dt>
+              <dd id="modal-book-series"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-rating-row" hidden>
+              <dt>Note :</dt>
+              <dd id="modal-book-rating"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-pub-row" hidden>
+              <dt>Éditeur :</dt>
+              <dd id="modal-book-publisher"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-dates-row" hidden>
+              <dt>Dates :</dt>
+              <dd id="modal-book-dates"></dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-ids-row" hidden>
+              <dt>Identifiants :</dt>
+              <dd id="modal-book-identifiers"></dd>
+            </div>
+            <div class="calibre-meta-item">
+              <dt>Statut :</dt>
+              <dd>
+                <select id="modal-reading-status-select" class="sort-select" style="padding: 3px 8px; font-size: 0.82rem;">
+                  <option value="unread">⚪ Non lu</option>
+                  <option value="reading">📖 En cours</option>
+                  <option value="read">✓ Terminé</option>
+                </select>
+              </dd>
+            </div>
+            <div class="calibre-meta-item" id="modal-tags-row">
+              <dt>Étiquettes :</dt>
+              <dd id="modal-tags-container" class="modal-tags"></dd>
+            </div>
+          </dl>
+
+          <!-- Series Prev/Next Navigation Pill -->
+          <div id="modal-series-nav" class="series-nav-container" hidden></div>
+
+          <!-- Book Summary / Description (displayed before Path & File Status) -->
+          <div class="calibre-summary-section" style="margin: 10px 0 14px 0;">
+            <h4 class="calibre-summary-heading">RÉSUMÉ :</h4>
+            <div id="modal-book-comment" class="modal-comment"></div>
+          </div>
+
+          <!-- Path & File availability (visible below summary on scroll) -->
+          <div id="modal-path-row" class="calibre-detail-path-box">
+            <strong>Chemin :</strong> <span id="modal-book-path-link"></span>
+          </div>
+          <div id="modal-file-status" class="status-missing" style="margin: 10px 0;"></div>
+        </div>
+
+        <!-- Right column: Cover Image with < and > overlay buttons matching shot5_web_content_server.png -->
+        <div class="calibre-detail-cover-col">
+          <div class="detail-cover-wrapper">
+            <button type="button" id="modal-prev-book-btn" class="cover-overlay-nav cover-overlay-prev" onclick="CalibreApp.navigateDetailBook(-1)" aria-label="Livre précédent" title="Livre précédent">‹</button>
+            <img id="modal-book-cover" class="modal-cover-img" src="" alt="Couverture du livre">
+            <button type="button" id="modal-next-book-btn" class="cover-overlay-nav cover-overlay-next" onclick="CalibreApp.navigateDetailBook(1)" aria-label="Livre suivant" title="Livre suivant">›</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Full-Screen Selection Navigation Bar (Prev / Position / Next) -->
+      <div class="calibre-detail-nav-footer">
+        <button type="button" id="detail-nav-prev-btn" class="calibre-detail-nav-btn" onclick="CalibreApp.navigateDetailBook(-1)">
+          ‹ Précédent
+        </button>
+        <span id="detail-nav-counter" class="calibre-detail-nav-counter"></span>
+        <button type="button" id="detail-nav-next-btn" class="calibre-detail-nav-btn" onclick="CalibreApp.navigateDetailBook(1)">
+          Suivant ›
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       11. CALIBRE METADATA EDITOR DIALOG (Éditer les métadonnées)
+       ===================================================================== -->
+  <dialog id="edit-metadata-dialog" closedby="any" aria-labelledby="edit-meta-dialog-title">
+    <div class="modal-content-card">
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <button type="button" class="detail-topbar-btn" onclick="document.getElementById('edit-metadata-dialog').close()" aria-label="Fermer">✕</button>
+          <span id="edit-meta-dialog-title" class="detail-topbar-title">Éditer les métadonnées</span>
+        </div>
+      </div>
+      <form id="edit-metadata-form" class="edit-metadata-form">
+        <div class="form-group">
+          <label for="edit-meta-title">Titre</label>
+          <input type="text" id="edit-meta-title" required>
+        </div>
+        <div class="form-group">
+          <label for="edit-meta-authors">Auteur(s) (séparés par une virgule)</label>
+          <input type="text" id="edit-meta-authors" required>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-meta-series">Série</label>
+            <input type="text" id="edit-meta-series" placeholder="Aucune série">
+          </div>
+          <div class="form-group">
+            <label for="edit-meta-series-index">N° dans la série</label>
+            <input type="number" id="edit-meta-series-index" step="0.5" value="1">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-meta-rating">Note (0 à 5 ★)</label>
+            <select id="edit-meta-rating">
+              <option value="0">Non noté</option>
+              <option value="1">★☆☆☆☆ (1/5)</option>
+              <option value="2">★★☆☆☆ (2/5)</option>
+              <option value="3">★★★☆☆ (3/5)</option>
+              <option value="4">★★★★☆ (4/5)</option>
+              <option value="5">★★★★★ (5/5)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-meta-publisher">Éditeur</label>
+            <input type="text" id="edit-meta-publisher">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="edit-meta-tags">Étiquettes / Tags (séparés par une virgule)</label>
+          <input type="text" id="edit-meta-tags" placeholder="Science-Fiction, Roman, Aventure">
+        </div>
+        <div class="form-group">
+          <label for="edit-meta-comment">Résumé / Commentaires</label>
+          <textarea id="edit-meta-comment" rows="5"></textarea>
+        </div>
+        <div class="edit-meta-actions">
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('edit-metadata-dialog').close()">Annuler</button>
+          <button type="submit" class="btn btn-primary">💾 Enregistrer dans metadata.db</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       12. CALIBRE ADVANCED SEARCH DIALOG (Recherche avancée)
+       Identique au dialogue de recherche avancée Calibre Desktop
+       ===================================================================== -->
+  <dialog id="advanced-search-dialog" class="calibre-dialog" closedby="any" aria-labelledby="adv-search-title-heading">
+    <div class="modal-content-card calibre-adv-search-card">
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <span class="detail-topbar-icon" aria-hidden="true">🔍</span>
+          <span id="adv-search-title-heading" class="detail-topbar-title">Recherche avancée</span>
+        </div>
+        <div class="detail-topbar-actions">
+          <button type="button" class="detail-topbar-btn" onclick="document.getElementById('advanced-search-dialog').close()" aria-label="Fermer">✕</button>
+        </div>
+      </div>
+
+      <div class="adv-search-body">
+        <!-- Top matching selector matching Calibre Desktop -->
+        <div class="adv-search-match-row">
+          <label for="adv-search-match-type" class="adv-match-label">Quel type de correspondance utiliser :</label>
+          <select id="adv-search-match-type" class="adv-select-match">
+            <option value="contains" selected>Contient : le mot ou la phrase est contenu n'importe où dans le champ de métadonnée</option>
+            <option value="exact">Correspondance exacte : le champ de métadonnée doit correspondre exactement</option>
+            <option value="not_contains">Ne contient pas : le champ ne doit pas contenir le mot ou la phrase</option>
+            <option value="regex">Expression régulière : recherche avec syntaxe regex</option>
+          </select>
+        </div>
+
+        <!-- Calibre Tab Bar matching shot in Screenshot 2 -->
+        <div class="adv-search-tabbar" role="tablist">
+          <button type="button" class="adv-tab-btn" data-adv-tab="all" role="tab" aria-selected="false">Recherche avancée</button>
+          <button type="button" class="adv-tab-btn active" data-adv-tab="meta" role="tab" aria-selected="true">Titre/auteur/série...</button>
+          <button type="button" class="adv-tab-btn" data-adv-tab="date" role="tab" aria-selected="false">Recherche par date</button>
+          <button type="button" class="adv-tab-btn" data-adv-tab="template" role="tab" aria-selected="false">Recherche de modèles</button>
+        </div>
+
+        <!-- Tab 2 (Active by default): Titre / auteur / série... -->
+        <div id="adv-pane-meta" class="adv-tab-pane active" role="tabpanel">
+          <div class="adv-pane-columns">
+            <div class="adv-form-col">
+              <div class="adv-form-group">
+                <label for="adv-input-title">Titre :</label>
+                <input type="text" id="adv-input-title" class="adv-input" placeholder="Le titre à rechercher" autocomplete="off">
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-author">Auteur :</label>
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-author" class="adv-input" placeholder="L'auteur à rechercher" autocomplete="off">
+                  <div id="adv-author-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-series">Série :</label>
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-series" class="adv-input" placeholder="La série à rechercher" autocomplete="off">
+                  <div id="adv-series-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
+              </div>
+              <div class="adv-form-group">
+                <label for="adv-input-tags">Étiquettes :</label>
+                <div class="adv-autocomplete-wrap">
+                  <input type="text" id="adv-input-tags" class="adv-input" placeholder="Saisir quelques caractères (ex: Science)..." autocomplete="off">
+                  <div id="adv-tags-suggestions" class="adv-autocomplete-list" hidden></div>
+                </div>
+              </div>
+              <div class="adv-form-group adv-extra-group">
+                <select id="adv-select-extra-field" class="adv-select-extra" aria-label="Champ additionnel">
+                  <option value="author_sort" selected>author_sort</option>
+                  <option value="publisher">Éditeur / publisher</option>
+                  <option value="format">Format (EPUB, PDF...)</option>
+                  <option value="language">Langue</option>
+                  <option value="rating">Note (étoiles)</option>
+                  <option value="identifiers">Identifiants (ISBN...)</option>
+                  <option value="comments">Commentaire / Résumé</option>
+                </select>
+                <input type="text" id="adv-input-extra-val" class="adv-input" placeholder="Valeur à rechercher" autocomplete="off">
+              </div>
+            </div>
+
+            <!-- Right-hand Help Box (Identical to Calibre Desktop screenshot) -->
+            <div class="adv-help-col">
+              <p>Vous pouvez aussi effectuer d'autres sortes de recherches avancées, par exemple vérifier les livres qui n'ont pas de couverture, combiner plusieurs expressions de recherches avec des opérateurs booléens et plus encore.</p>
+              <p>Voir <a href="https://manual.calibre-ebook.com/fr/gui.html#search-interface" target="_blank" rel="noopener" class="calibre-meta-link">L'interface de recherche</a> pour plus d'information.</p>
+              <div class="adv-quick-chips-box">
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('cover:false')">Sans couverture</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('cover:true')">Avec couverture</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('format:EPUB')">Format EPUB</span>
+                <span class="adv-quick-chip" onclick="CalibreApp.insertAdvPreset('rating:>=4')">Note ≥ 4★</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 1: Recherche avancée générale (Tous les mots, phrase, un ou plusieurs, aucun) -->
+        <div id="adv-pane-all" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <div class="adv-form-group">
+              <label for="adv-input-all-words">Tous ces mots :</label>
+              <input type="text" id="adv-input-all-words" class="adv-input" placeholder="mots devant tous être présents (ET)">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-exact-phrase">Cette phrase exacte :</label>
+              <input type="text" id="adv-input-exact-phrase" class="adv-input" placeholder="phrase exacte entre guillemets">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-any-words">Un ou plusieurs de ces mots :</label>
+              <input type="text" id="adv-input-any-words" class="adv-input" placeholder="au moins un des mots présents (OU)">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-none-words">Aucun de ces mots :</label>
+              <input type="text" id="adv-input-none-words" class="adv-input" placeholder="mots à exclure (NON / PAS)">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Recherche par date -->
+        <div id="adv-pane-date" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <h4 style="margin: 0 0 8px 0; font-size: 0.92rem; color: #fbbf24;">Date de publication :</h4>
+            <div class="adv-form-group">
+              <label for="adv-input-pubdate-after">Publié après le :</label>
+              <input type="date" id="adv-input-pubdate-after" class="adv-input">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-pubdate-before">Publié avant le :</label>
+              <input type="date" id="adv-input-pubdate-before" class="adv-input">
+            </div>
+
+            <h4 style="margin: 16px 0 8px 0; font-size: 0.92rem; color: #fbbf24;">Date d'ajout dans Calibre :</h4>
+            <div class="adv-form-group">
+              <label for="adv-input-timestamp-after">Ajouté après le :</label>
+              <input type="date" id="adv-input-timestamp-after" class="adv-input">
+            </div>
+            <div class="adv-form-group">
+              <label for="adv-input-timestamp-before">Ajouté avant le :</label>
+              <input type="date" id="adv-input-timestamp-before" class="adv-input">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Recherche de modèles -->
+        <div id="adv-pane-template" class="adv-tab-pane" role="tabpanel" hidden>
+          <div class="adv-form-col" style="max-width: 600px;">
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;">
+              Recherchez des livres selon une expression personnalisée Calibre :
+            </p>
+            <div class="adv-form-group">
+              <label for="adv-input-template">Modèle Calibre :</label>
+              <input type="text" id="adv-input-template" class="adv-input" placeholder="ex: format:EPUB and not author:Hugo">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom action bar matching Screenshot 2 -->
+      <div class="adv-search-footer">
+        <button type="button" class="btn btn-secondary" onclick="CalibreApp.clearAdvancedSearch()">
+          Effacer
+        </button>
+        <div class="adv-footer-right">
+          <button type="button" class="btn btn-primary" onclick="CalibreApp.applyAdvancedSearch()">
+            ✔ OK
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('advanced-search-dialog').close()">
+            ❌ Annuler
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       12b. ZIP ARCHIVE PASSWORD DIALOG (Déverrouillage archive ZIP chiffrée)
+       ===================================================================== -->
+  <dialog id="zip-password-dialog" class="calibre-dialog" aria-labelledby="zip-pwd-title">
+    <div class="modal-content-card" style="max-width: 440px; width: 92vw; padding: 0; overflow: hidden;">
+      <div class="calibre-detail-topbar">
+        <div class="detail-topbar-left">
+          <span class="detail-topbar-icon" aria-hidden="true">🔐</span>
+          <span id="zip-pwd-title" class="detail-topbar-title">Archive ZIP protégée</span>
+        </div>
+        <div class="detail-topbar-actions">
+          <button type="button" id="zip-pwd-close-btn" class="detail-topbar-btn" aria-label="Fermer">✕</button>
+        </div>
+      </div>
+
+      <form id="zip-password-form" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <p id="zip-pwd-desc" style="margin: 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.45;">
+          L'archive <strong id="zip-pwd-archive-name" style="color: var(--text);">bibliotheque.zip</strong> est chiffrée par un mot de passe.
+        </p>
+
+        <div id="zip-pwd-error" style="display: none; padding: 8px 12px; border-radius: 6px; background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-size: 0.84rem;">
+          Mot de passe incorrect. Veuillez réessayer.
+        </div>
+
+        <div style="position: relative; display: flex; align-items: center;">
+          <input type="password" id="zip-pwd-input" class="adv-input" placeholder="Saisissez le mot de passe du fichier ZIP" autocomplete="current-password" required style="padding-right: 40px;">
+          <button type="button" id="zip-pwd-toggle-vis" aria-label="Afficher ou masquer le mot de passe" style="position: absolute; right: 8px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; padding: 4px;">👁️</button>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; color: var(--text-muted); cursor: pointer;">
+          <input type="checkbox" id="zip-pwd-remember" checked>
+          <span>Mémoriser le mot de passe sur cet appareil</span>
+        </label>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" id="zip-pwd-cancel-btn" class="btn btn-secondary">Annuler</button>
+          <button type="submit" class="btn btn-primary">🔓 Déverrouiller</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       13. CALIBRE BUILT-IN E-BOOK VIEWER (shot2_viewer.png)
+       ===================================================================== -->
+  <dialog id="reader-dialog" closedby="any" aria-label="Visionneuse de livre numérique Calibre">
+    <div class="reader-container">
+      <div class="reader-header">
+        <div class="reader-header-left">
+          <button type="button" class="btn-icon" onclick="CalibreReader.toggleToc()" aria-label="Table des matières" title="Afficher/Masquer la Table des matières">
+            📑
+          </button>
+          <div class="reader-titles">
+            <span id="reader-title" class="reader-header-title">Visionneuse Calibre</span>
+            <span id="reader-chapter-title" class="reader-chapter-subtitle"></span>
+          </div>
+        </div>
+        <div class="reader-header-actions">
+          <button type="button" class="btn-icon" onclick="CalibreReader.changeFontSize(-10)" aria-label="Diminuer la police" title="A-">A-</button>
+          <button type="button" class="btn-icon" onclick="CalibreReader.changeFontSize(10)" aria-label="Agrandir la police" title="A+">A+</button>
+          <button type="button" class="btn-icon theme-btn" data-theme="light" onclick="CalibreReader.setTheme('light')" title="Jour (Papier Calibre)">☀️</button>
+          <button type="button" class="btn-icon theme-btn" data-theme="sepia" onclick="CalibreReader.setTheme('sepia')" title="Sépia">📜</button>
+          <button type="button" class="btn-icon theme-btn" data-theme="dark" onclick="CalibreReader.setTheme('dark')" title="Nuit">🌙</button>
+          <button type="button" class="btn-icon" onclick="CalibreReader.toggleFullscreen()" aria-label="Plein écran" title="Plein écran">⛶</button>
+          <button type="button" class="btn-icon" onclick="CalibreReader.close()" aria-label="Fermer la visionneuse" title="Fermer">✕</button>
+        </div>
+      </div>
+
+      <div class="reader-workspace">
+        <!-- Left Table of Contents Sidebar with bottom search input matching shot2_viewer.png -->
+        <aside id="reader-toc-drawer" class="reader-toc-drawer open">
+          <div class="reader-toc-header">
+            <span>Table des matières</span>
+            <button type="button" class="btn-icon" onclick="CalibreReader.toggleToc(false)" aria-label="Fermer le sommaire">✕</button>
+          </div>
+          <ul id="reader-toc-list" class="reader-toc-list"></ul>
+          <div class="reader-toc-search-bar">
+            <input type="search" id="reader-toc-search" placeholder="Rechercher dans la table des matières..." oninput="CalibreReader.filterToc(this.value)" aria-label="Rechercher dans la table des matières">
+            <span aria-hidden="true">🔍</span>
+          </div>
+        </aside>
+
+        <div class="reader-main-area">
+          <button type="button" class="reader-arrow reader-arrow-prev" onclick="CalibreReader.prev()" aria-label="Page précédente">‹</button>
+          <div id="reader-viewer"></div>
+          <button type="button" class="reader-arrow reader-arrow-next" onclick="CalibreReader.next()" aria-label="Page suivante">›</button>
+        </div>
+      </div>
+
+      <div class="reader-footer">
+        <div class="reader-progress-bar-container">
+          <div id="reader-progress-bar" class="reader-progress-bar"></div>
+        </div>
+        <span id="reader-progress-text" class="reader-progress-text">0%</span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast Notification -->
+  <div id="app-toast" class="toast"></div>
+
+  <!-- JavaScript Libraries -->
+  <script src="./lib/sql-wasm.js"></script>
+  <script src="./lib/jszip.min.js"></script>
+  <script src="./lib/epub.min.js"></script>
+
+  <!-- Application Modules -->
+  <script src="./js/storage.js?v=lite-1.0"></script>
+  <script src="./js/calibre-db.js?v=lite-1.0"></script>
+  <script src="./js/reader-epub.js?v=lite-1.0"></script>
+  <script src="./js/app.js?v=lite-1.0"></script>
+</body>
+</html>

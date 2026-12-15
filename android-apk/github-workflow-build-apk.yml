@@ -1,0 +1,59 @@
+name: Build Calibre-PWALite Offline APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Copy PWA Lite assets into Android APK
+        run: |
+          mkdir -p android-apk/app/src/main/assets/www
+          cp -r index.html manifest.webmanifest sw.js icon.png favicon.ico sample-metadata.db sample.epub css js lib android-apk/app/src/main/assets/www/
+          mkdir -p android-apk/app/src/main/res/mipmap-xxxhdpi
+          cp icon.png android-apk/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Build Offline APK (Android 7+)
+        working-directory: android-apk
+        run: |
+          gradle assembleRelease --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p dist
+          cp android-apk/app/build/outputs/apk/release/app-release.apk dist/Calibre-PWALite.apk
+
+      - name: Upload APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Calibre-PWALite-APK
+          path: dist/Calibre-PWALite.apk
+
+      - name: Publish APK to GitHub Release (USB Offline Download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0-lite dist/Calibre-PWALite.apk \
+            --title "calibre PWA Lite v1.0 (Android 7/8 Offline APK)" \
+            --notes "APK autonome 100% hors-ligne pour smartphones Android 7 / 8 et anciens appareils. Copiez Calibre-PWALite.apk sur une cle USB et ouvrez-le sur le telephone pour l'installer sans connexion Internet." \
+            || gh release upload v1.0-lite dist/Calibre-PWALite.apk --clobber
