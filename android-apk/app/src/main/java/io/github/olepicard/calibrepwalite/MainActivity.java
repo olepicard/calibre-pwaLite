@@ -129,8 +129,11 @@ public class MainActivity extends Activity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Sélectionner un fichier Calibre"), FILE_CHOOSER_REQ);
+                    startActivityForResult(Intent.createChooser(intent, "Sélectionner un ou plusieurs fichiers Calibre"), FILE_CHOOSER_REQ);
                 } catch (Exception e) {
                     filePathCallback = null;
                     return false;
@@ -146,8 +149,16 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
             Uri[] results = null;
-            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
-                results = new Uri[]{ data.getData() };
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{ data.getData() };
+                }
             }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;

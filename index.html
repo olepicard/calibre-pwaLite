@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
 
-  <link rel="stylesheet" href="./css/app.css?v=lite-1.1">
+  <link rel="stylesheet" href="./css/app.css?v=lite-1.2">
 </head>
 <body>
 
@@ -484,7 +484,7 @@
           <span id="dir-status-badge" class="status-badge badge-warning">Non configuré</span>
         </div>
         <p style="font-size: 0.85rem; color: var(--text-muted);">
-          Définissez soit un <strong>dossier local</strong>, soit un <strong>fichier .ZIP</strong> contenant <code>metadata.db</code> à sa racine et vos sous-dossiers d'ebooks EPUB. Lecture directe par accès aléatoire (<code>File.slice</code>) sans décompresser toute l'archive en mémoire.
+          Définissez soit un <strong>dossier local</strong>, soit un ou plusieurs <strong>fichiers .ZIP</strong> (archive unique, ou éclatée en parties de 4 Go : <code>.zip.001/.002</code>, <code>.z01/.z02/.zip</code>, ou <code>part1.zip + part2.zip</code>). Lecture directe par accès aléatoire (<code>File.slice</code>) sans décompresser toute l'archive en mémoire.
         </p>
 
         <div id="dir-path-display" class="dir-path-display">
@@ -497,7 +497,7 @@
 
         <!-- Hidden directory & ZIP inputs -->
         <input type="file" id="input-folder-fallback" webkitdirectory directory multiple style="display: none;">
-        <input type="file" id="input-zip-library" accept=".zip,application/zip" style="display: none;">
+        <input type="file" id="input-zip-library" multiple style="display: none;">
 
         <div class="settings-actions">
           <button type="button" id="btn-define-local-dir" class="btn btn-primary">
@@ -1086,9 +1086,9 @@
   <script src="./lib/epub.min.js"></script>
 
   <!-- Application Modules -->
-  <script src="./js/storage.js?v=lite-1.1"></script>
-  <script src="./js/calibre-db.js?v=lite-1.1"></script>
-  <script src="./js/reader-epub.js?v=lite-1.1"></script>
-  <script src="./js/app.js?v=lite-1.1"></script>
+  <script src="./js/storage.js?v=lite-1.2"></script>
+  <script src="./js/calibre-db.js?v=lite-1.2"></script>
+  <script src="./js/reader-epub.js?v=lite-1.2"></script>
+  <script src="./js/app.js?v=lite-1.2"></script>
 </body>
 </html>

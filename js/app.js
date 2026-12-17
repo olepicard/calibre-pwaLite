@@ -1113,9 +1113,9 @@ const CalibreApp = (function () {
     const inputZipLibrary = document.getElementById('input-zip-library');
     if (inputZipLibrary) {
       inputZipLibrary.addEventListener('change', async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        await handleZipArchiveImport(file);
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        await handleZipArchiveImport(files);
       });
     }
 
@@ -1734,19 +1734,28 @@ const CalibreApp = (function () {
   async function defineLocalZipArchive() {
     if ('showOpenFilePicker' in window) {
       try {
-        const [fileHandle] = await window.showOpenFilePicker({
-          multiple: false,
+        const fileHandles = await window.showOpenFilePicker({
+          multiple: true,
           types: [
             {
-              description: 'Archive Bibliothèque Calibre (.zip)',
-              accept: { 'application/zip': ['.zip'] }
+              description: 'Archive(s) Bibliothèque Calibre (.zip, .z01, .001...)',
+              accept: {
+                'application/zip': ['.zip'],
+                'application/octet-stream': ['.z01', '.z02', '.z03', '.z04', '.z05', '.001', '.002', '.003', '.004', '.005']
+              }
             }
           ]
         });
-        if (!fileHandle) return;
+        if (!fileHandles || !fileHandles.length) return;
 
         showToast('Indexation rapide du répertoire central ZIP...', 'info');
-        const res = await CalibreDB.setLocalZipHandle(fileHandle);
+        if (fileHandles.length === 1) {
+          const res = await CalibreDB.setLocalZipHandle(fileHandles[0]);
+          onZipArchiveConnected(res);
+          return;
+        }
+        const files = await Promise.all(fileHandles.map((h) => h.getFile()));
+        const res = await CalibreDB.registerZipFiles(files, false);
         onZipArchiveConnected(res);
         return;
       } catch (err) {
@@ -1761,11 +1770,13 @@ const CalibreApp = (function () {
     }
   }
 
-  async function handleZipArchiveImport(file) {
-    if (!file) return;
+  async function handleZipArchiveImport(fileOrList) {
+    if (!fileOrList) return;
+    const files = (fileOrList instanceof File) ? [fileOrList] : Array.from(fileOrList);
+    if (!files.length) return;
     try {
       showToast('Indexation rapide du répertoire central ZIP...', 'info');
-      const res = await CalibreDB.registerZipFile(file, false);
+      const res = await CalibreDB.registerZipFiles(files, false);
       onZipArchiveConnected(res);
     } catch (err) {
       console.error('Erreur lecture archive ZIP:', err);

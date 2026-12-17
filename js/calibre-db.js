@@ -865,7 +865,7 @@ const CalibreDB = (function () {
 
     const timeoutMs = entry.compressedSize > 2 * 1024 * 1024 ? 15000 : 5500;
     try {
-      let activeFile = await getFreshZipFile(false);
+      let activeFile = entry.sourceZipFile || await getFreshZipFile(false);
       if (!activeFile) return null;
 
       try {
@@ -888,7 +888,9 @@ const CalibreDB = (function () {
         }
 
         // Automatic transparent self-healing: force-refresh the File snapshot from localZipHandle / input and retry once!
-        activeFile = await getFreshZipFile(true);
+        if (!entry.sourceZipFile || entry.sourceZipFile === localZipFile) {
+          activeFile = await getFreshZipFile(true);
+        }
         if (!activeFile) throw firstErr;
         return await withTimeout(
           readAndDecompressZipEntry(activeFile, entry),
@@ -908,20 +910,63 @@ const CalibreDB = (function () {
   }
 
   /**
-   * Parse ONLY the Central Directory at the end of a .zip File (supports standard ZIP & ZIP64).
+   * Virtual Concatenated File wrapper for split ZIP volumes (.zip.001/.002... or .z01/.z02.../.zip)
+   * Translates byte-range .slice(start, end) across multiple <= 4 GB File chunks with zero RAM copy.
+   */
+  function createVirtualConcatFile(sortedParts, displayName) {
+    const offsets = [];
+    let totalSize = 0;
+    for (let i = 0; i < sortedParts.length; i++) {
+      offsets.push(totalSize);
+      totalSize += sortedParts[i].size;
+    }
+
+    return {
+      name: displayName || (sortedParts[0] ? sortedParts[0].name : 'archive.zip'),
+      size: totalSize,
+      isVirtualConcat: true,
+      parts: sortedParts,
+      offsets,
+      slice(start = 0, end = totalSize, contentType = '') {
+        const s = Math.max(0, Math.min(totalSize, Number(start) || 0));
+        const e = Math.max(s, Math.min(totalSize, Number(end) || totalSize));
+        if (s === e) return new Blob([], { type: contentType });
+
+        const blobs = [];
+        for (let i = 0; i < sortedParts.length; i++) {
+          const partStart = offsets[i];
+          const partEnd = partStart + sortedParts[i].size;
+          if (e <= partStart) break;
+          if (s >= partEnd) continue;
+
+          const localStart = Math.max(0, s - partStart);
+          const localEnd = Math.min(sortedParts[i].size, e - partStart);
+          if (localEnd > localStart) {
+            blobs.push(sortedParts[i].slice(localStart, localEnd));
+          }
+        }
+        return blobs.length === 1 ? blobs[0] : new Blob(blobs, { type: contentType });
+      }
+    };
+  }
+
+  /**
+   * Parse ONLY the Central Directory at the end of a .zip File (supports standard ZIP, ZIP64, and multi-volume split ZIP).
    * Optimized for 65+ GB Calibre archives (150,000+ entries) on Android smartphones.
    */
-  async function parseAndIndexZipFile(zipFile) {
-    localFileMap.clear();
-    epubIndex.clear();
-    coverIndex.clear();
-    bookIdCoverMap.clear();
-    bookIdEpubMap.clear();
+  async function parseAndIndexZipFile(zipFile, volumeOffsets = null, options = {}) {
+    if (!options.append) {
+      localFileMap.clear();
+      epubIndex.clear();
+      coverIndex.clear();
+      bookIdCoverMap.clear();
+      bookIdEpubMap.clear();
+      zipHasEncryptedEntries = false;
+      zipPasswordPromptDismissed = false;
+    }
     localZipFile = zipFile;
     lastHandleRefreshTime = Date.now();
     lastZipError = null;
-    zipHasEncryptedEntries = false;
-    zipPasswordPromptDismissed = false;
 
     const fileSize = zipFile.size;
     if (fileSize < 22) {
@@ -946,22 +991,32 @@ const CalibreDB = (function () {
       throw new Error('Signature de fin de répertoire central ZIP (EOCD) introuvable.');
     }
 
+    let cdStartDisk = tailView.getUint16(eocdPos + 6, true);
     let cdSize = tailView.getUint32(eocdPos + 12, true);
     let cdOffset = tailView.getUint32(eocdPos + 16, true);
 
     // Check for ZIP64 EOCD Locator (20 bytes right before EOCD)
     if (eocdPos >= 20 && tailView.getUint32(eocdPos - 20, true) === 0x07064b50) {
-      const z64EocdOffset = Number(tailView.getBigUint64(eocdPos - 12, true));
+      const z64Disk = tailView.getUint32(eocdPos - 16, true);
+      let z64EocdOffset = Number(tailView.getBigUint64(eocdPos - 12, true));
+      if (volumeOffsets && volumeOffsets[z64Disk] !== undefined) {
+        z64EocdOffset += volumeOffsets[z64Disk];
+      }
       const z64Buf = await zipFile.slice(z64EocdOffset, z64EocdOffset + 56).arrayBuffer();
       const z64View = new DataView(z64Buf);
       if (z64View.getUint32(0, true) === 0x06064b50) {
+        cdStartDisk = z64View.getUint32(20, true);
         cdSize = Number(z64View.getBigUint64(40, true));
         cdOffset = Number(z64View.getBigUint64(48, true));
       }
     }
 
+    const globalCdOffset = (volumeOffsets && volumeOffsets[cdStartDisk] !== undefined)
+      ? volumeOffsets[cdStartDisk] + cdOffset
+      : cdOffset;
+
     // Slice ONLY the Central Directory
-    const cdBuf = await zipFile.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+    const cdBuf = await zipFile.slice(globalCdOffset, globalCdOffset + cdSize).arrayBuffer();
     const cdView = new DataView(cdBuf);
     const cdBytes = new Uint8Array(cdBuf);
 
@@ -985,6 +1040,7 @@ const CalibreDB = (function () {
       const nameLen = cdView.getUint16(ptr + 28, true);
       const extraLen = cdView.getUint16(ptr + 30, true);
       const commentLen = cdView.getUint16(ptr + 32, true);
+      let diskNumberStart = cdView.getUint16(ptr + 34, true);
       let localHeaderOffset = cdView.getUint32(ptr + 42, true);
       const isEncrypted = (gpFlags & 0x0001) !== 0;
 
@@ -1029,12 +1085,20 @@ const CalibreDB = (function () {
                 localHeaderOffset = Number(cdView.getBigUint64(fPtr, true));
                 fPtr += 8;
               }
+              if (diskNumberStart === 0xFFFF && fPtr + 4 <= ePtr + 4 + dataSize) {
+                diskNumberStart = cdView.getUint32(fPtr, true);
+                fPtr += 4;
+              }
             } else if (headerId === 0x9901 && dataSize >= 7 && ePtr + 4 + dataSize <= eEnd) {
               aesStrength = cdBytes[ePtr + 8];
               aesActualMethod = cdView.getUint16(ePtr + 9, true);
             }
             ePtr += 4 + dataSize;
           }
+        }
+
+        if (volumeOffsets && volumeOffsets[diskNumberStart] !== undefined) {
+          localHeaderOffset += volumeOffsets[diskNumberStart];
         }
 
         const normFullPath = normalizePath(rawZipPath);
@@ -1079,6 +1143,7 @@ const CalibreDB = (function () {
       const virtualEntry = {
         kind: 'file',
         isZipEntry: true,
+        sourceZipFile: zipFile,
         name: baseName,
         normPath: relNormPath,
         gpFlags: item.gpFlags,
@@ -1285,6 +1350,129 @@ const CalibreDB = (function () {
       await CalibreStorage.saveZipFileHandle(fileHandle);
 
       return this.registerZipFile(localZipFile, true);
+    },
+
+    /**
+     * Register and index one or multiple Calibre .zip / split-ZIP files
+     * Supports:
+     *  1) Single .zip / ZIP64
+     *  2) Raw-split .zip.001, .zip.002, ... (<= 4 GB FAT32 chunks)
+     *  3) PKWARE multi-volume split .z01, .z02, ..., .zip (<= 4 GB chunks)
+     *  4) Multiple independent .zip archives (e.g. calibre_1.zip, calibre_2.zip...)
+     */
+    async registerZipFiles(fileList, keepHandle = false) {
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (!files.length) throw new Error('Aucun fichier ZIP sélectionné.');
+      if (files.length === 1) {
+        return this.registerZipFile(files[0], keepHandle);
+      }
+
+      if (!keepHandle) {
+        localZipHandle = null;
+        await CalibreStorage.removeDirectoryHandle();
+        await CalibreStorage.removeZipFileHandle();
+      }
+
+      localDirectoryHandle = null;
+      localSourceType = 'zip';
+      localDirectoryStatus = 'connected';
+      zipPassword = null;
+      zipPasswordPromptDismissed = false;
+
+      const isRawSplit = files.some((f) => /\.\d{3,}$/i.test(f.name));
+      const isPkwareSplit = !isRawSplit && files.some((f) => /\.z\d{2,}$/i.test(f.name));
+
+      let stats = { filesCount: 0, epubsCount: 0, hasMetadataDb: false, isEncrypted: false };
+      let totalSize = 0;
+      files.forEach((f) => { totalSize += f.size || 0; });
+
+      if (isRawSplit) {
+        const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        const baseDisplay = sorted[0].name.replace(/\.\d{3,}$/i, '') + ` (${sorted.length} parties)`;
+        localDirectoryName = baseDisplay;
+        const vFile = createVirtualConcatFile(sorted, baseDisplay);
+        stats = await parseAndIndexZipFile(vFile, null, { append: false });
+      } else if (isPkwareSplit) {
+        const zParts = files
+          .filter((f) => /\.z\d{2,}$/i.test(f.name))
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        const mainZip = files.find((f) => /\.zip$/i.test(f.name));
+        if (!mainZip) {
+          throw new Error('Archive multi-volumes .z01/.z02 : veuillez également sélectionner le fichier final .zip.');
+        }
+        const ordered = [...zParts, mainZip];
+        localDirectoryName = `${mainZip.name} (${ordered.length} volumes)`;
+        const vFile = createVirtualConcatFile(ordered, localDirectoryName);
+        stats = await parseAndIndexZipFile(vFile, vFile.offsets, { append: false });
+      } else {
+        // Multiple independent .zip archives merged into one unified Calibre index
+        const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        localDirectoryName = `${sorted[0].name} (+${sorted.length - 1} archives)`;
+        let totalFiles = 0;
+        let totalEpubs = 0;
+        let anyEncrypted = false;
+        for (let i = 0; i < sorted.length; i++) {
+          const partStats = await parseAndIndexZipFile(sorted[i], null, { append: i > 0 });
+          totalFiles += partStats.filesCount;
+          totalEpubs += partStats.epubsCount;
+          if (partStats.isEncrypted) anyEncrypted = true;
+        }
+        stats = {
+          filesCount: totalFiles,
+          epubsCount: totalEpubs,
+          hasMetadataDb: localFileMap.has('metadata.db'),
+          isEncrypted: anyEncrypted
+        };
+      }
+
+      await CalibreStorage.setSetting('last_library_source', {
+        type: 'zip',
+        name: localDirectoryName,
+        size: totalSize,
+        savedAt: Date.now()
+      });
+
+      if (stats.isEncrypted) {
+        try {
+          const savedPwd = await CalibreStorage.getSetting(`zip_pwd_${localDirectoryName}`, null);
+          if (typeof savedPwd === 'string' && savedPwd.length > 0) {
+            zipPassword = savedPwd;
+          }
+        } catch (e) {}
+      }
+
+      let dbFile = null;
+      try {
+        dbFile = await this.findMetadataDbInMap();
+      } catch (err) {
+        if (err && err.code === 'ZIP_PASSWORD_CANCELLED') {
+          return {
+            name: localDirectoryName,
+            sourceType: 'zip',
+            filesIndexed: stats.filesCount,
+            epubsCount: stats.epubsCount,
+            hasMetadataDb: false,
+            isEncrypted: stats.isEncrypted,
+            passwordCancelled: true
+          };
+        }
+        throw err;
+      }
+
+      if (dbFile) {
+        const zipLibName = `${localDirectoryName} (metadata.db)`;
+        this.loadFromArrayBuffer(dbFile.buffer, zipLibName);
+        await CalibreStorage.saveMetadataDB(dbFile.buffer, zipLibName);
+      }
+
+      return {
+        name: localDirectoryName,
+        sourceType: 'zip',
+        filesIndexed: stats.filesCount,
+        epubsCount: stats.epubsCount,
+        hasMetadataDb: dbFile !== null,
+        isEncrypted: stats.isEncrypted
+      };
     },
 
     /**
